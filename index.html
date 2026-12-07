@@ -129,7 +129,11 @@
       font-weight: 800; display: flex; align-items: center; gap: 5px; backdrop-filter: blur(6px);
     }
     .sync-badge.syncing { background: var(--yellow-soft); color: var(--yellow); border-color: rgba(255,203,91,0.30); }
-    .sync-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+    .sync-badge.off { background: rgba(255,99,99,0.12); color: #ff6363; border-color: rgba(255,99,99,0.30); }
+    .sync-badge.flash { animation: syncFlash .6s ease; }
+    @keyframes syncFlash { 0% { box-shadow: 0 0 0 0 rgba(52,224,161,.55); } 100% { box-shadow: 0 0 0 14px rgba(52,224,161,0); } }
+    .sync-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; animation: dotPulse 2s ease-in-out infinite; }
+    @keyframes dotPulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
     .clock-display {
       font-size: 13px; font-weight: 800; color: #FFF; font-variant-numeric: tabular-nums;
       background: var(--card-hi); padding: 5px 10px; border-radius: 10px; border: 1px solid var(--border);
@@ -864,6 +868,9 @@
       inflightMutations: 0,
       mutationVersion: 0,
       pollTimer: null,
+      serverRev: null,
+      lastRosterOk: 0,
+      revInflight: false,
       scanners: {},
       scannerActive: {},
       scanCooldownMap: {},
@@ -1197,6 +1204,9 @@
           // Keep retry:true items in outbox so rapid 20-30/min bursts auto-retry cleanly
           if (!(data && data.retry === true)) {
             outboxRemove(clientId);
+            // Our own mutation bumped the server revision: catch it within
+            // 600ms so this screen re-syncs instantly too.
+            setTimeout(checkRev, 600);
           } else {
             setTimeout(flushOutbox, 1200);
           }
@@ -1244,7 +1254,50 @@
       S.pollTimer = setTimeout(function() {
         if (document.hidden || !S.token) { scheduleNextSync(2500); return; }
         pollRoster(false);
-      }, delayMs || 2500);
+      }, delayMs || 25000);
+    }
+
+    /* ===== FAST REV SYNC =====
+     * A 1.2s heartbeat asks the server for one number (the data revision).
+     * The heavy getRoster only runs when that number changes or every 25s
+     * as a safety net, so cross-device scans show up in ~1-4s while total
+     * server load DROPS (the heavy poll used to run every 2.5s). */
+    function checkRev() {
+      if (!S.token || document.hidden || S.revInflight) return;
+      S.revInflight = true;
+      postOnce("getRev", {}, genClientId())
+        .then(function(res) {
+          S.revInflight = false;
+          if (!res || !res.success) return;
+          var syncBadge = document.getElementById("sync-status");
+          var syncText = document.getElementById("sync-text");
+          if (syncText && syncBadge && !syncBadge.classList.contains("syncing")) syncText.textContent = "LIVE";
+          if (!res.rev) return;
+          if (S.serverRev === null) {
+            S.serverRev = res.rev;
+            if (Date.now() - (S.lastRosterOk || 0) > 3000) pollRoster(false);
+            return;
+          }
+          if (res.rev !== S.serverRev) {
+            S.serverRev = res.rev;
+            // New data from another device: flash the badge and refresh now.
+            if (syncBadge) {
+              syncBadge.classList.remove("flash");
+              void syncBadge.offsetWidth;
+              syncBadge.classList.add("flash");
+            }
+            pollRoster(false);
+          }
+        })
+        .catch(function() {
+          S.revInflight = false;
+          var syncBadge = document.getElementById("sync-status");
+          var syncText = document.getElementById("sync-text");
+          if (syncBadge && syncText && !syncBadge.classList.contains("syncing")) {
+            syncBadge.classList.add("off");
+            syncText.textContent = "OFF";
+          }
+        });
     }
 
     function pollRoster(forceFull) {
@@ -1261,13 +1314,15 @@
       var reqPayload = forceFull ? { syncOnly: false, includeRushData: true } : { syncOnly: true, includeRushData: !S.rushLoaded };
       sendReq("getRoster", reqPayload, function(err, res, ver) {
         if (syncBadge) syncBadge.classList.remove("syncing");
+        if (syncBadge && !err) syncBadge.classList.remove("off");
         if (syncText) syncText.textContent = err ? "OFF" : "LIVE";
         if (!err && res && res.success) {
           if (S.inflightMutations === 0 && ver >= S.mutationVersion) {
             applyRosterData(res);
+            S.lastRosterOk = Date.now();
           }
         }
-        scheduleNextSync(2500);
+        scheduleNextSync(25000);
       });
     }
 
@@ -1327,6 +1382,7 @@
     }
 
     function applyRosterData(d) {
+      if (d.rev) S.serverRev = d.rev;
       if (d.serverTime) document.getElementById("dubai-clock").textContent = d.serverTime;
       if (d.backendVersion) document.getElementById("backend-ver-txt").textContent = d.backendVersion;
       if (d.activeSheetName) document.getElementById("active-sheet-name-txt").textContent = d.activeSheetName;
@@ -2583,6 +2639,8 @@
 
       // Fast 2.5s outbox retry for 20-30 scans/min bursts
       setInterval(flushOutbox, 2500);
+      // 1.2s revision heartbeat: near-instant cross-device sync at low cost
+      setInterval(checkRev, 1200);
       setInterval(tickReceiveCountdowns, 1000);
       updateHeaderSubtitle(S.activeTab || "tab-attend");
 
@@ -2595,6 +2653,26 @@
         }
       }, 900);
     });
+
+    /* ===== TAMPERMONKEY / EXTERNAL BRIDGE =====
+     * Exposes window.DUD3_RUSH so a userscript (or any embedded tool) can
+     * use the same logged-in session and the same API as the app itself:
+     *   window.DUD3_RUSH.scan("123456")          -> rush scan IN
+     *   window.DUD3_RUSH.rev()                   -> fast revision heartbeat
+     *   window.DUD3_RUSH.roster()                -> full roster snapshot
+     *   window.DUD3_RUSH.sendOne("123456")     -> send DA to batch
+     */
+    window.DUD3_RUSH = {
+      api: function() { return S.api; },
+      loggedIn: function() { return !!S.token; },
+      call: function(action, payload) {
+        return postOnce(action, payload || {}, genClientId());
+      },
+      rev: function() { return postOnce("getRev", {}, genClientId()); },
+      roster: function() { return postOnce("getRoster", { syncOnly: true }, genClientId()); },
+      scan: function(daId) { return postOnce("rushScanIn", { daId: String(daId), receiverName: S.ymName }, genClientId()); },
+      sendOne: function(daId) { return postOnce("sendDA", { daIds: [String(daId)], ymName: S.ymName }, genClientId()); }
+    };
   </script>
 
 </body>
