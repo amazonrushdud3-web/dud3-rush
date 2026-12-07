@@ -66,12 +66,13 @@ input::placeholder { color: #9CA3AF !important; }
 /* Buttons: primary = emerald, neutral = elevated drawer tone */
 button, .btn, [class*="btn"] { border: 1px solid #2A313D !important; }
 .btn-primary, .primary, button[class*="primary"],
-button[class*="send"], button[class*="scan"], #btn-install {
+button[class*="send"], button[class*="scan"], #install-btn {
   background: #10B981 !important;
   border-color: #10B981 !important;
   color: #07130E !important;
   font-weight: 800 !important;
 }
+#install-btn { color: #07130E !important; }
 
 /* Tables */
 table, tbody, tr { border-color: #2A313D !important; }
