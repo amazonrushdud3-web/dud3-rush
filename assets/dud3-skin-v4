@@ -1,0 +1,244 @@
+/* ==========================================================================
+   DUD3 Rush PRO — v4 Presentation Layer ("Charcoal" skin)
+   Non-invasive: pure CSS overrides loaded AFTER the inline theme.
+   No markup, JS, API or business logic is changed by this file.
+   Palette: #0F1115 bg · #161A20 cards · #1E242D drawers · #2A313D borders
+   Text: #F3F4F6 / #9CA3AF · Status: emerald / amber / crimson
+   ========================================================================== */
+
+:root {
+  --bg: #0F1115;
+  --bg-grad: #0F1115;
+  --card: #161A20;
+  --card-solid: #161A20;
+  --card-alt: #141821;
+  --card-hi: #1E242D;
+  --border: #2A313D;
+  --border-soft: #232A34;
+
+  /* Status accents — used ONLY for status + primary actions */
+  --green: #10B981;
+  --green-soft: rgba(16, 185, 129, 0.13);
+  --red: #EF4444;
+  --red-soft: rgba(239, 68, 68, 0.13);
+  --yellow: #F59E0B;
+  --yellow-soft: rgba(245, 158, 11, 0.13);
+
+  /* Brand gradient resolves to emerald so primary CTAs read as "go" */
+  --brand: #10B981;
+  --brand-2: #34D399;
+  --brand-3: #0EA5E9;
+  --brand-grad: linear-gradient(135deg, #10B981 0%, #34D399 100%);
+  --brand-glow: rgba(16, 185, 129, 0.30);
+
+  --text: #F3F4F6;
+  --text-dim: #9CA3AF;
+}
+
+/* Flat charcoal background: drop the animated aurora gradients */
+body { background: var(--bg) !important; }
+body::before { display: none !important; }
+html { background: #0F1115; }
+
+header {
+  background: #161A20 !important;
+  border-bottom: 1px solid #2A313D !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+}
+
+/* Cards / panels */
+.card, .panel, .stat-card, .login-card,
+[class*="card"] {
+  background: #161A20 !important;
+  border: 1px solid #2A313D !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+}
+.stat-card, [class*="stat"] { background: #161A20 !important; }
+
+/* Inputs */
+input, select, textarea {
+  background: #0F1115 !important;
+  border: 1px solid #2A313D !important;
+  color: #F3F4F6 !important;
+}
+input::placeholder { color: #9CA3AF !important; }
+
+/* Buttons: primary = emerald, neutral = elevated drawer tone */
+button, .btn, [class*="btn"] { border: 1px solid #2A313D !important; }
+.btn-primary, .primary, button[class*="primary"],
+button[class*="send"], button[class*="scan"], #btn-install {
+  background: #10B981 !important;
+  border-color: #10B981 !important;
+  color: #07130E !important;
+  font-weight: 800 !important;
+}
+
+/* Tables */
+table, tbody, tr { border-color: #2A313D !important; }
+thead { background: #1E242D !important; }
+tbody tr:nth-child(even) { background: #131720 !important; }
+
+/* Tabs / nav */
+nav, .nav-item { background: #161A20 !important; }
+.nav-item.active, .nav-item[aria-selected="true"],
+.nav-item.selected { background: #1E242D !important; border-color: #2A313D !important; }
+
+/* Scrollbars */
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: #2A313D; border-radius: 8px; }
+::-webkit-scrollbar-track { background: #0F1115; }
+
+/* ==========================================================================
+   LOW-DATA MODE  (html[data-net="low"])  — set by dud3-net.js
+   Hide heavy visual assets, kill animation & blur, tighten refresh visuals.
+   ========================================================================== */
+html[data-net="low"] body::before,
+html[data-net="low"] *::before { animation: none !important; }
+html[data-net="low"] * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  animation-duration: 0s !important;
+}
+html[data-net="low"] img:not(.brand-logo):not([src*="icon"]),
+html[data-net="low"] video,
+html[data-net="low"] .heavy-asset { display: none !important; }
+html[data-net="low"] .brand-logo::after { display: none !important; }
+html[data-net="low"] #splash-screen,
+html[data-net="low"] .shimmer,
+html[data-net="low"] .skeleton { display: none !important; }
+
+/* ==========================================================================
+   NETWORK & SYNC PILL  (injected by dud3-net.js)
+   ========================================================================== */
+.dud3-pill {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 11px; font-weight: 800; line-height: 1;
+  padding: 6px 11px; border-radius: 999px; cursor: pointer;
+  background: rgba(16, 185, 129, 0.13); color: #10B981;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  white-space: nowrap; user-select: none;
+  transition: background .2s, color .2s, border-color .2s;
+}
+.dud3-pill .dud3-pill-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: currentColor; box-shadow: 0 0 8px currentColor;
+}
+.dud3-pill[data-state="low"] {
+  background: rgba(245, 158, 11, 0.13); color: #F59E0B;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.dud3-pill[data-state="off"] {
+  background: rgba(239, 68, 68, 0.13); color: #EF4444;
+  border-color: rgba(239, 68, 68, 0.40);
+}
+.dud3-pill:active { transform: scale(.97); }
+
+/* ==========================================================================
+   SLIDE-OVER DRAWER (right side, desktop) — connection + queue + technical
+   ========================================================================== */
+.dud3-drawer-backdrop {
+  position: fixed; inset: 0; z-index: 950; background: rgba(7, 9, 12, 0.55);
+  opacity: 0; pointer-events: none; transition: opacity .25s;
+}
+.dud3-drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+.dud3-drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 960;
+  width: min(380px, 92vw); background: #1E242D;
+  border-left: 1px solid #2A313D; box-shadow: -20px 0 60px rgba(0, 0, 0, 0.55);
+  transform: translateX(102%); transition: transform .28s cubic-bezier(.2, .8, .2, 1);
+  display: flex; flex-direction: column; color: #F3F4F6;
+  font-size: 13px; overflow-y: auto; padding: 18px 16px 24px;
+}
+.dud3-drawer.open { transform: translateX(0); }
+.dud3-drawer h3 { font-size: 15px; margin-bottom: 12px; color: #F3F4F6; }
+.dud3-drawer .dud3-kv { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid #2A313D; }
+.dud3-drawer .dud3-kv b { color: #F3F4F6; } .dud3-drawer .dud3-kv span { color: #9CA3AF; }
+.dud3-tech {
+  margin-top: 14px; border: 1px solid #2A313D; border-radius: 10px; overflow: hidden;
+}
+.dud3-tech summary {
+  padding: 9px 12px; cursor: pointer; font-weight: 700; color: #9CA3AF;
+  background: #161A20; list-style: none; font-size: 12px;
+}
+.dud3-tech summary::-webkit-details-marker { display: none; }
+.dud3-tech summary::before { content: "▸ "; }
+.dud3-tech[open] summary::before { content: "▾ "; }
+.dud3-tech pre {
+  margin: 0; padding: 12px; background: #0F1115; color: #9CA3AF;
+  font-size: 11px; line-height: 1.5; overflow-x: auto; white-space: pre-wrap;
+  max-height: 40vh; overflow-y: auto;
+}
+.dud3-queue-item {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 8px 10px; margin-top: 8px; border: 1px solid #2A313D;
+  border-radius: 10px; background: #161A20; font-size: 12px;
+}
+.dud3-queue-item b { color: #F59E0B; }
+.dud3-drawer-close {
+  position: absolute; top: 12px; right: 12px; width: 30px; height: 30px;
+  display: grid; place-items: center; border-radius: 9px; cursor: pointer;
+  background: #161A20; border: 1px solid #2A313D; color: #9CA3AF;
+}
+
+/* Plain-English toast (shown by dud3-net.js) */
+.dud3-toast {
+  position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  transform: translate(-50%, 20px); z-index: 990; max-width: 92vw;
+  background: #1E242D; color: #F3F4F6; border: 1px solid #2A313D;
+  border-radius: 12px; padding: 11px 15px; font-size: 13px; font-weight: 600;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5); opacity: 0;
+  transition: opacity .25s, transform .25s; pointer-events: auto;
+}
+.dud3-toast.show { opacity: 1; transform: translate(-50%, 0); }
+.dud3-toast[data-kind="ok"] { border-color: rgba(16, 185, 129, 0.45); }
+.dud3-toast[data-kind="warn"] { border-color: rgba(245, 158, 11, 0.45); }
+.dud3-toast[data-kind="err"] { border-color: rgba(239, 68, 68, 0.50); }
+
+/* Old sync badge: superseded by the Network & Sync pill */
+.sync-badge { display: none !important; }
+
+/* ==========================================================================
+   RESPONSIVE
+   ========================================================================== */
+
+/* Mobile <768px: pill + clock collapse, big thumb action bar at the bottom */
+@media (max-width: 767px) {
+  /* One main metric card + 2x2 status summary for non-technical staff */
+  .metric-row {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+  }
+  .metric-box { background: #161A20; border: 1px solid #2A313D; border-radius: 12px; padding: 12px 8px; text-align: center; }
+  .metric-box:first-child {
+    grid-column: 1 / -1; padding: 16px 8px;
+    border-color: rgba(16, 185, 129, 0.40);
+  }
+  .metric-val { font-size: 24px; font-weight: 900; }
+  .metric-lbl { font-size: 10.5px; color: #9CA3AF; font-weight: 700; letter-spacing: .4px; }
+
+  header { flex-wrap: wrap; gap: 8px; padding-top: calc(var(--safe-top) + 8px); }
+  .top-status { width: 100%; order: 3; justify-content: flex-start; }
+  .clock-display { display: none; }
+  .brand-title { font-size: 15px; }
+  .brand-sub { display: none; }
+  .dud3-pill { font-size: 12px; padding: 7px 13px; }
+
+  .dud3-actionbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 940;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: #161A20; border-top: 1px solid #2A313D;
+    display: flex; gap: 10px;
+  }
+  .dud3-actionbar .dud3-primary {
+    flex: 1; padding: 14px; border: none; border-radius: 14px;
+    background: #10B981; color: #07130E; font-size: 15px; font-weight: 900;
+    letter-spacing: .3px; cursor: pointer;
+  }
+  .dud3-actionbar .dud3-primary:active { transform: scale(.98); }
+  body { padding-bottom: 72px; }
+}
+
+/* Desktop >=1024px: roomier two-region layout (data left, drawer right) */
+@media (min-width: 1024px) {
+  .dud3-pill { font-size: 12px; }
+  .dud3-actionbar { display: none; }
+}
