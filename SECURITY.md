@@ -1,4 +1,4 @@
-[SECURITY.md](https://github.com/user-attachments/files/35997575/SECURITY.md)
+[SECURITY.md](https://github.com/user-attachments/files/36002805/SECURITY.md)
 # Security Policy
 
 ## Supported Versions
