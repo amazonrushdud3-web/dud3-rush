@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="./assets/base.css?v=4">
-  <script src="./assets/core.js?v=5"></script>
+  <script src="./assets/core.js?v=6"></script>
   <style>
     /* ============================================================
      * Rush PRO — calm, flat layout. One accent colour; status colours
@@ -1213,10 +1213,16 @@
     });
 
     /* ===================== LIVE SYNC =====================
-     * 1 s while visible (most ticks are answered from the server's 8 s cache and
+     * 2 s while visible (most ticks are answered from the server's shared snapshot and
      * skipped entirely here when nothing changed), 5 s in the background, and a
      * 3 s back-off after an error. RushData is only re-downloaded every 5 min. */
-    var SYNC_INTERVAL_MS = 1000;
+    var SYNC_INTERVAL_MS = 2000;
+    // While scans are being saved, sync results are normally held back so an older read can't
+    // undo them. Under constant scanning that held back EVERY sync, the screen froze and the
+    // local batch guess ran ahead of the server (showing Batch 54 while the sheet was on 50).
+    // After this long without an update, apply anyway: the pending holds (pendingWaiting,
+    // pendingSent, pendingReceived, removedFromWaiting, pendingClearedViolators) keep unsaved scans on screen.
+    var SYNC_MAX_HOLD_MS = 6000;
     var SYNC_INTERVAL_HIDDEN_MS = 5000;
     var SYNC_ERROR_BACKOFF_MS = 3000;
     var RUSHDATA_REFRESH_MS = 5 * 60 * 1000;
@@ -1262,7 +1268,11 @@
           }
           if (res.rushData) S.rushFetchedAt = Date.now();
           // Don't let an older read overwrite newer optimistic changes.
-          if (S.inflightMutations === 0 && ver >= S.mutationVersion) applyRosterData(res);
+          var held = Date.now() - (S.lastSyncAppliedAt || 0) > SYNC_MAX_HOLD_MS;
+          if ((S.inflightMutations === 0 && ver >= S.mutationVersion) || held) {
+            S.lastSyncAppliedAt = Date.now();
+            applyRosterData(res);
+          }
         }
         scheduleNextSync(good ? SYNC_INTERVAL_MS : SYNC_ERROR_BACKOFF_MS);
       });
@@ -1461,6 +1471,10 @@
       if (d.sentList) S.sentList = reconcilePendingSent(d.sentList);
       if (d.waitingBatches) S.waitingBatches = reconcilePendingWaiting(d.waitingBatches);
       if (d.rushData) S.rushData = d.rushData;
+      // The server picks the real batch. Rebuild the local batch guess from its data (plus scans
+      // still being saved, already merged above) so a guess that ran ahead comes back down.
+      S.highestBatchNum = 0;
+      S.batchAssignedTotals = {};
       syncBatchWatermarksFromState();
       renderAll();
       persistSnapshot(d); // stale-while-revalidate: keep last-known-good for instant next open/refresh

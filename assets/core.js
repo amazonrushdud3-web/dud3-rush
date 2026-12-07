@@ -54,7 +54,10 @@
       cache: "no-store"
     }, timeout)
       .then(function (res) { return res.json(); })
-      .catch(function () {
+      .catch(function (err) {
+        // A timeout means the server is busy, not that POST is blocked. Sending the same
+        // request again as GET only doubles the load on a server that is already queued.
+        if (err && err.name === "AbortError") throw err;
         var url = apiUrl + "?action=" + encodeURIComponent(action) +
           (opts.clientId ? "&clientId=" + encodeURIComponent(opts.clientId) : "") +
           "&payload=" + encodeURIComponent(JSON.stringify(payload || {}));
