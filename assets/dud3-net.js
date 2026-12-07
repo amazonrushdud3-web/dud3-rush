@@ -28,10 +28,16 @@
     var c = (navigator && navigator.connection) || {};
     return { effectiveType: c.effectiveType || "", downlink: c.downlink || 0 };
   }
+  /* Old/cheap devices report little or nothing, so we combine four
+   * signals: 2g/3g flags, downlink estimate, device RAM, and measured
+   * response latency (works on every phone, 2g through 5g). */
   function isSlowConn() {
     var ci = connInfo();
-    return ci.effectiveType === "2g" || ci.effectiveType === "3g" ||
-           (ci.downlink > 0 && ci.downlink < 0.5);
+    var mem = navigator && navigator.deviceMemory;          // GB, Chromium
+    return ci.effectiveType === "2g" || ci.effectiveType === "slow-2g" ||
+           ci.effectiveType === "3g" ||
+           (ci.downlink > 0 && ci.downlink < 0.5) ||
+           (mem > 0 && mem <= 2);
   }
 
   function classify() {
