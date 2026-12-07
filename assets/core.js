@@ -28,7 +28,7 @@
 
   /* ---------- network ---------- */
   // Browsers put no timeout on fetch(); a hung Apps Script call would otherwise
-  // spin forever. This always settles within timeoutMs.
+  // spin forever. This always settles within timeoutMs when AbortController exists.
   function fetchWithTimeout(url, options, timeoutMs) {
     var controller = (typeof AbortController !== "undefined") ? new AbortController() : null;
     var opts = Object.assign({}, options || {});
@@ -38,8 +38,10 @@
   }
 
   /**
-   * Call the backend. POST (text/plain avoids a CORS preflight); if that fails,
-   * retry once as GET. Resolves with the parsed JSON, rejects on network failure.
+   * Call the Apps Script backend once using POST. Do not retry a failed POST as GET:
+   * a network/JSON error can happen after the server committed a scan, so replaying
+   * it with a different transport can duplicate work and add load. Mutations are
+   * retried by the caller with the same clientId for server-side idempotency.
    */
   function api(action, payload, opts) {
     opts = opts || {};
@@ -52,17 +54,10 @@
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify(body),
       cache: "no-store"
-    }, timeout)
-      .then(function (res) { return res.json(); })
-      .catch(function (err) {
-        // A timeout means the server is busy, not that POST is blocked. Sending the same
-        // request again as GET only doubles the load on a server that is already queued.
-        if (err && err.name === "AbortError") throw err;
-        var url = apiUrl + "?action=" + encodeURIComponent(action) +
-          (opts.clientId ? "&clientId=" + encodeURIComponent(opts.clientId) : "") +
-          "&payload=" + encodeURIComponent(JSON.stringify(payload || {}));
-        return fetchWithTimeout(url, { cache: "no-store" }, timeout).then(function (res) { return res.json(); });
-      });
+    }, timeout).then(function (res) {
+      if (!res.ok) throw new Error("API request failed with HTTP " + res.status);
+      return res.json();
+    });
   }
 
   /* ---------- html ---------- */
