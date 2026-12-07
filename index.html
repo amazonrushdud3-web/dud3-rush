@@ -15,6 +15,8 @@
   <link rel="apple-touch-icon" href="data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20512%20512%22%3E%3Crect%20width%3D%22512%22%20height%3D%22512%22%20rx%3D%22112%22%20fill%3D%22%230A0E1A%22/%3E%3Cpath%20d%3D%22M256%2096%20L400%20170%20L400%20342%20L256%20416%20L112%20342%20L112%20170%20Z%22%20fill%3D%22none%22%20stroke%3D%22%237C6CFF%22%20stroke-width%3D%2226%22%20stroke-linejoin%3D%22round%22/%3E%3C/svg%3E">
   <link rel="manifest" href="data:application/manifest+json;charset=utf-8,%7B%22name%22%3A%20%22DUD3%20Rush%20PRO%22%2C%20%22short_name%22%3A%20%22Rush%20PRO%22%2C%20%22start_url%22%3A%20%22.%22%2C%20%22scope%22%3A%20%22.%22%2C%20%22display%22%3A%20%22standalone%22%2C%20%22orientation%22%3A%20%22any%22%2C%20%22background_color%22%3A%20%22%230A0E1A%22%2C%20%22theme_color%22%3A%20%22%236D5BFF%22%2C%20%22categories%22%3A%20%5B%22productivity%22%2C%20%22business%22%5D%7D">
   <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <!-- v4 network/sync interceptor: wraps fetch BEFORE the app boots; changes no request -->
+  <script src="assets/dud3-net.js"></script>
 
   <style>
     :root {
@@ -425,6 +427,8 @@
     }
     @media (display-mode: standalone) { header { padding-top: calc(var(--safe-top) + 14px); } body { overscroll-behavior: none; } }
   </style>
+  <!-- v4 presentation layer (palette + responsive overrides only) -->
+  <link rel="stylesheet" href="assets/dud3-skin-v4.css">
 </head>
 <body>
 
@@ -2639,8 +2643,13 @@
 
       // Fast 2.5s outbox retry for 20-30 scans/min bursts
       setInterval(flushOutbox, 2500);
-      // 1.2s revision heartbeat: near-instant cross-device sync at low cost
-      setInterval(checkRev, 1200);
+      // 1.2s revision heartbeat: near-instant cross-device sync at low cost.
+      // In Low-Data Mode the heartbeat pauses and the 25s safety poll keeps
+      // the screen correct while saving bandwidth.
+      setInterval(function () {
+        if (window.DUD3Net && window.DUD3Net.lowData) return;
+        checkRev();
+      }, 1200);
       setInterval(tickReceiveCountdowns, 1000);
       updateHeaderSubtitle(S.activeTab || "tab-attend");
 
@@ -2665,6 +2674,7 @@
     window.DUD3_RUSH = {
       api: function() { return S.api; },
       loggedIn: function() { return !!S.token; },
+      syncNow: function() { pollRoster(true); },
       call: function(action, payload) {
         return postOnce(action, payload || {}, genClientId());
       },
