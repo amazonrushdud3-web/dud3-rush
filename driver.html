@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <title>DUD3 Driver Hub</title>
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-  <meta name="theme-color" content="#0B0F19">
+  <meta name="theme-color" content="#18120E">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Driver Hub">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="./assets/base.css?v=4">
-  <script src="./assets/core.js?v=6"></script>
+  <script src="./assets/core.js?v=4.6"></script>
   <style>
     body {
       padding: calc(var(--safe-top) + 8px) 12px calc(var(--safe-bottom) + 10px); max-width: 480px; margin: 0 auto;
@@ -175,6 +175,7 @@
     }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
+  <link rel="stylesheet" href="./assets/dud3-skin-v4.css?v=4.6">
 </head>
 <body>
 
@@ -442,6 +443,9 @@ window.onload = function() {
       if (_driverSW && _driverSW.update) { try { _driverSW.update(); } catch (e) {} }
       if (currentDaId) fetchData(currentDaId, true);
     }
+  });
+  window.addEventListener("online", function() {
+    if (currentDaId) fetchData(currentDaId, true);
   });
 };
 
