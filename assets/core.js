@@ -41,27 +41,39 @@
    * Call the backend. POST (text/plain avoids a CORS preflight); if that fails,
    * retry once as GET. Resolves with the parsed JSON, rejects on network failure.
    */
+  var READ_ONLY_GET_OK = { ping: 1, getRev: 1, getRoster: 1, getDaStatus: 1, getRushRoster: 1, authCheckSession: 1, adminListUsers: 1, adminListDevices: 1 };
+
+  function parseJsonResponse(res) {
+    if (!res || !res.ok) {
+      throw new Error("HTTP " + (res ? res.status : 0));
+    }
+    return res.text().then(function (txt) {
+      try { return JSON.parse(txt); }
+      catch (e) { throw new Error("Invalid server JSON response"); }
+    });
+  }
+
   function api(action, payload, opts) {
     opts = opts || {};
     var apiUrl = opts.apiUrl || CONFIG.API_URL;
     var timeout = opts.timeout || CONFIG.REQUEST_TIMEOUT_MS;
     var body = { action: action, payload: payload || {} };
     if (opts.clientId) body.clientId = opts.clientId;
+    var allowGetFallback = !opts.noGetFallback && !!READ_ONLY_GET_OK[action];
     return fetchWithTimeout(apiUrl, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify(body),
       cache: "no-store"
     }, timeout)
-      .then(function (res) { return res.json(); })
+      .then(parseJsonResponse)
       .catch(function (err) {
-        // A timeout means the server is busy, not that POST is blocked. Sending the same
-        // request again as GET only doubles the load on a server that is already queued.
-        if (err && err.name === "AbortError") throw err;
+        // Never fall back to GET for mutations or timeouts: prevents duplicate scans.
+        if (!allowGetFallback || (err && err.name === "AbortError")) throw err;
         var url = apiUrl + "?action=" + encodeURIComponent(action) +
           (opts.clientId ? "&clientId=" + encodeURIComponent(opts.clientId) : "") +
           "&payload=" + encodeURIComponent(JSON.stringify(payload || {}));
-        return fetchWithTimeout(url, { cache: "no-store" }, timeout).then(function (res) { return res.json(); });
+        return fetchWithTimeout(url, { cache: "no-store" }, timeout).then(parseJsonResponse);
       });
   }
 
