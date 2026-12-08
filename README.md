@@ -1,3 +1,4 @@
+[README.md](https://github.com/user-attachments/files/36064497/README.md)
 # DUD3 Rush PRO — v4.0 "Fast Rev Sync"
 
 Zero-cost build on Google Apps Script (free tier) with near-instant
