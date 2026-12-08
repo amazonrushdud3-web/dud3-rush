@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <title>DUD3 Rush PRO — Yard Dispatch</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0F1115">
+  <meta name="theme-color" content="#18120E">
   <meta name="color-scheme" content="dark">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="./assets/base.css?v=4">
-  <script src="./assets/core.js?v=6"></script>
+  <script src="./assets/core.js?v=4.6"></script>
   <style>
     /* ============================================================
      * Rush PRO — calm, flat layout. One accent colour; status colours
@@ -381,7 +381,7 @@
     @media (display-mode: standalone) { body { overscroll-behavior: none; } }
   </style>
   <!-- v4 Charcoal skin: colours only, loaded after the page styles -->
-  <link rel="stylesheet" href="./assets/dud3-skin-v4.css?v=1">
+  <link rel="stylesheet" href="./assets/dud3-skin-v4.css?v=4.6">
 </head>
 <body>
   <div id="splash-screen" class="splash">
@@ -650,6 +650,42 @@
           </div>
           <span class="section-label">Existing users</span>
           <div id="admin-user-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+        </div>
+
+        <div class="card dev-monitor-card" id="admin-device-monitor" style="display:none;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <div>
+              <div class="card-title">Connected devices &amp; sync monitor</div>
+              <div class="card-sub">Live status of all Rush PRO devices, pending offline scans, and last confirmed transmissions.</div>
+            </div>
+            <div class="batch-actions">
+              <button type="button" class="btn btn-card btn-sm" id="btn-refresh-devices" onclick="adminLoadDevices()">Refresh devices</button>
+              <button type="button" class="btn btn-sm" onclick="forceSyncAllDevices()">Force sync all</button>
+            </div>
+          </div>
+          <div class="dev-summary-row">
+            <div class="dev-stat"><div class="dev-stat-lbl">Total devices</div><div class="dev-stat-val" id="dev-cnt-total">0</div></div>
+            <div class="dev-stat"><div class="dev-stat-lbl">Online</div><div class="dev-stat-val" id="dev-cnt-online">0</div></div>
+            <div class="dev-stat"><div class="dev-stat-lbl">Offline</div><div class="dev-stat-val is-err" id="dev-cnt-offline">0</div></div>
+            <div class="dev-stat"><div class="dev-stat-lbl">Pending records</div><div class="dev-stat-val" id="dev-cnt-pending">0</div></div>
+          </div>
+          <div class="dev-table-wrap">
+            <table class="dev-table">
+              <thead>
+                <tr>
+                  <th>Device</th>
+                  <th>Connection</th>
+                  <th>Sync status</th>
+                  <th>Pending</th>
+                  <th>Last sync</th>
+                  <th>Last transmission</th>
+                </tr>
+              </thead>
+              <tbody id="admin-device-tbody">
+                <tr><td colspan="6" class="empty">Waiting for device telemetry…</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
     </main>
@@ -1067,9 +1103,44 @@
     }
 
     var OUTBOX_KEY = "dud3_outbox_v1";
-    // Bump on every Index.html change. Shown in the header (FE) next to the backend (BE)
-    // version so you can confirm after deploying that the live app runs the latest code.
-    var FRONTEND_VERSION = "v2026.11.26-v3";
+    var FRONTEND_VERSION = "v2026.12.08-v4.6";
+
+    function getOrCreateDeviceId() {
+      var id = SAFE_STORE.getItem("dud3_device_id");
+      if (!id) {
+        id = "DEV-" + Math.random().toString(36).slice(2, 6).toUpperCase() + Date.now().toString(36).slice(-3).toUpperCase();
+        SAFE_STORE.setItem("dud3_device_id", id);
+      }
+      return id;
+    }
+    S.deviceId = getOrCreateDeviceId();
+    S.lastSyncAtStr = SAFE_STORE.getItem("dud3_last_sync_at") || "";
+    S.lastTxAtStr = SAFE_STORE.getItem("dud3_last_tx_at") || "";
+    S.lastSyncState = "online";
+    S.lastSyncError = "";
+    S.lastServerRev = "";
+    S.lastFullRosterAt = 0;
+    S.devices = [];
+
+    function getDubaiHHMMSS() {
+      return new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Dubai", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    }
+    function getDeviceTelemetry() {
+      var pending = loadOutbox().length;
+      var st = (navigator.onLine === false) ? "offline"
+        : (S.lastSyncError ? "error"
+        : (S.inflightMutations > 0 || _outboxFlushing ? "syncing"
+        : (pending > 0 ? "pending" : "online")));
+      return {
+        deviceId: S.deviceId,
+        deviceName: (S.ymName || S.authDisplayName || S.authUsername || S.deviceId),
+        pendingCount: pending,
+        lastSyncAt: S.lastSyncAtStr || "",
+        lastTxAt: S.lastTxAtStr || "",
+        syncStatus: st,
+        lastError: S.lastSyncError || ""
+      };
+    }
 
     function loadOutbox() {
       try { return JSON.parse(SAFE_STORE.getItem(OUTBOX_KEY) || "[]") || []; }
@@ -1112,10 +1183,20 @@
     function postOnce(action, payload, clientId) {
       var p = Object.assign({}, payload || {});
       if (S.authToken && !p.token && action !== "authLogin") p.token = S.authToken;
-      return DUD3.api(action, p, { apiUrl: S.api, clientId: clientId }).then(function(data) {
+      if (S.authToken && action !== "authLogin" && action !== "authLogout") {
+        p._dev = getDeviceTelemetry();
+      }
+      var isMutation = !!OUTBOX_ACTIONS[action];
+      return DUD3.api(action, p, { apiUrl: S.api, clientId: clientId, noGetFallback: isMutation }).then(function(data) {
         if (data && data.authError && action !== "authCheckSession" && action !== "authLogout") onAuthExpired();
         return data;
       });
+    }
+
+    function recordConfirmedTx() {
+      S.lastTxAtStr = getDubaiHHMMSS();
+      S.lastSyncError = "";
+      SAFE_STORE.setItem("dud3_last_tx_at", S.lastTxAtStr);
     }
 
     function sendReq(action, payload, callback) {
@@ -1136,7 +1217,7 @@
       outboxAdd({ clientId: clientId, action: action, payload: payload || {}, ts: Date.now() });
       S.inflightIds[clientId] = true;
 
-      var MAX_RETRIES = 4;
+      var MAX_RETRIES = 3;
       var settled = false;
       function settle() {
         if (settled) return;
@@ -1144,30 +1225,41 @@
         S.inflightMutations = Math.max(0, S.inflightMutations - 1);
       }
       function queuedNotice() {
-        showBanner("Slow connection — saved on this device, it will sync automatically.", "warning", 6);
+        showBanner("Saved locally — will sync automatically once connected.", "warning", 6);
       }
-      // Slow network: after 30 s stop holding the screen. The action stays in the
-      // outbox ("⏳ N pending") and flushOutbox re-sends it; a late answer still arrives.
       setTimeout(function() { if (!settled) { settle(); queuedNotice(); } }, 30000);
 
       function attempt(n) {
-        postOnce(action, payload, clientId).then(function(data) {
-          if (data && data.retry === true && n < MAX_RETRIES) { setTimeout(function() { attempt(n + 1); }, 400 + n * 350); return; }
+        if (navigator.onLine === false) {
           delete S.inflightIds[clientId];
-          if (data && data.retry === true && !data.violation) {
-            // Server still busy (lock queue at a wave peak). This is NOT a rejection: keep it in
-            // the outbox so flushOutbox re-sends it. Dropping it here lost check-ins.
+          S.lastSyncError = "Offline";
+          setSyncBadge("off");
+          if (!settled) { settle(); queuedNotice(); }
+          return;
+        }
+        postOnce(action, payload, clientId).then(function(data) {
+          if (!data || typeof data !== "object") throw new Error("Empty server response");
+          if (data.retry === true && n < MAX_RETRIES) { setTimeout(function() { attempt(n + 1); }, 450 + n * 400); return; }
+          delete S.inflightIds[clientId];
+          if (data.retry === true && !data.violation) {
+            S.lastSyncError = "Server busy — retrying";
             if (!settled) { settle(); queuedNotice(); }
             return;
           }
           settle();
-          if (data && data.authError) return; // kept in the outbox; re-sent after sign-in
+          if (data.authError) { S.lastSyncError = "Session expired"; return; } // kept in outbox
           outboxRemove(clientId);
+          if (data.success === true) {
+            recordConfirmedTx();
+            // Trigger immediate authoritative roster sync after confirmed save
+            setTimeout(function() { pollRoster(true); }, 250);
+          }
           callback(null, data, currentVersion);
-        }).catch(function() {
-          if (n < MAX_RETRIES) { setTimeout(function() { attempt(n + 1); }, 400 + n * 350); return; }
-          // Network down: keep it queued (no rollback, no "NOT SAVED") — flushOutbox retries.
+        }).catch(function(err) {
+          if (n < MAX_RETRIES && navigator.onLine !== false) { setTimeout(function() { attempt(n + 1); }, 450 + n * 400); return; }
           delete S.inflightIds[clientId];
+          S.lastSyncError = (err && err.message) ? err.message : "Network error";
+          setSyncBadge("off");
           if (!settled) { settle(); queuedNotice(); }
         });
       }
@@ -1175,76 +1267,115 @@
     }
 
     var _outboxFlushing = false;
-    function flushOutbox() {
+    var _outboxBackoffUntil = 0;
+    function flushOutbox(forceNow) {
       if (_outboxFlushing || S.authExpired || !S.authToken) return;
       if (navigator.onLine === false) return;
+      if (!forceNow && Date.now() < _outboxBackoffUntil) return;
       var now = Date.now();
       var arr = loadOutbox();
       var stale = arr.filter(function(x) { return now - (x.ts || 0) > OUTBOX_MAX_AGE_MS; });
-      if (stale.length) { stale.forEach(function(x) { outboxRemove(x.clientId); }); arr = loadOutbox(); }
-      arr = arr.filter(function(x) { return !S.inflightIds[x.clientId]; }); // sendReq is still on it
+      if (stale.length) {
+        stale.forEach(function(x) { outboxRemove(x.clientId); });
+        showBanner(stale.length + " expired offline record(s) older than 6h were cleared.", "warning", 10);
+        arr = loadOutbox();
+      }
+      arr = arr.filter(function(x) { return !S.inflightIds[x.clientId]; });
       if (arr.length === 0) return;
+
       _outboxFlushing = true;
+      setSyncBadge("sync");
       var i = 0;
+      var anyConfirmed = false;
+      var anyDeferred = false;
+
+      function finish(doPoll) {
+        _outboxFlushing = false;
+        if (anyDeferred) _outboxBackoffUntil = Date.now() + 3000;
+        else _outboxBackoffUntil = 0;
+        if (doPoll) pollRoster(true);
+      }
+
       function next() {
-        if (i >= arr.length) { _outboxFlushing = false; pollRoster(true); return; }
-        var item = arr[i++];
-        var tries = 0;
-        function trySend() {
-          postOnce(item.action, item.payload, item.clientId)
-            .then(function(data) {
-              if (data && data.authError) { _outboxFlushing = false; return; } // resume after sign-in
-              if (data && data.retry === true && tries < 4) { tries++; setTimeout(trySend, 400 + tries * 350); return; }
-              if (data && data.retry === true && !data.violation) { next(); return; } // still busy: keep it for the next flush
-              outboxRemove(item.clientId);
-              if (data && data.success === false && data.error) {
-                showBanner("A queued action was rejected when it synced: " + data.error, "danger", 12);
-              }
-              next(); // never stall the queue
-            })
-            .catch(function() {
-              if (tries < 4) { tries++; setTimeout(trySend, 400 + tries * 350); return; }
-              next(); // stays in the outbox for the next flush
-            });
+        try {
+          if (i >= arr.length || navigator.onLine === false || S.authExpired) {
+            finish(anyConfirmed || (loadOutbox().length === 0));
+            return;
+          }
+          var item = arr[i++];
+          var tries = 0;
+          function trySend() {
+            postOnce(item.action, item.payload, item.clientId)
+              .then(function(data) {
+                if (!data || typeof data !== "object") throw new Error("Empty server response");
+                if (data.authError) { S.lastSyncError = "Session expired"; finish(false); return; }
+                if (data.retry === true && tries < 3) { tries++; setTimeout(trySend, 450 + tries * 400); return; }
+                if (data.retry === true && !data.violation) {
+                  anyDeferred = true;
+                  S.lastSyncError = "Server busy — queued";
+                  next();
+                  return;
+                }
+                outboxRemove(item.clientId);
+                if (data.success === true) {
+                  anyConfirmed = true;
+                  recordConfirmedTx();
+                } else if (data.success === false && data.error) {
+                  showBanner("A queued action was rejected when it synced: " + data.error, "danger", 12);
+                }
+                next();
+              })
+              .catch(function(err) {
+                if (tries < 2 && navigator.onLine !== false) { tries++; setTimeout(trySend, 500 + tries * 500); return; }
+                anyDeferred = true;
+                S.lastSyncError = (err && err.message) ? err.message : "Network error";
+                setSyncBadge("off");
+                finish(anyConfirmed);
+              });
+          }
+          trySend();
+        } catch (ex) {
+          finish(false);
         }
-        trySend();
       }
       next();
     }
 
     window.addEventListener("online", function() {
+      S.lastSyncError = "";
+      _outboxBackoffUntil = 0;
       showBanner("Back online — syncing pending records…", "success", 4);
-      flushOutbox();
+      if (loadOutbox().length > 0) flushOutbox(true);
+      else pollRoster(true);
     });
     window.addEventListener("offline", function() {
+      S.lastSyncError = "Offline";
       setSyncBadge("off");
       showBanner("Offline — scans are saved and will sync automatically when reconnected.", "warning", 6);
     });
 
-    /* ===================== LIVE SYNC =====================
-     * 2 s while visible (most ticks are answered from the server's shared snapshot and
-     * skipped entirely here when nothing changed), 5 s in the background, and a
-     * 3 s back-off after an error. RushData is only re-downloaded every 5 min. */
+    /* ===================== LIVE SYNC (Fast Rev Heartbeat + Authoritative Roster) =====================
+     * Clients ping lightweight getRev every 1.5s (1 cache read, zero sheet access).
+     * When any device commits a scan, rev bumps and every other device pulls getRoster
+     * immediately (~1-2s cross-device sync) + 20s safety poll. */
+    var REV_INTERVAL_MS = 1500;
+    var REV_INTERVAL_HIDDEN_MS = 5000;
+    var FULL_SAFETY_POLL_MS = 20000;
     var SYNC_INTERVAL_MS = 2000;
-    // While scans are being saved, sync results are normally held back so an older read can't
-    // undo them. Under constant scanning that held back EVERY sync, the screen froze and the
-    // local batch guess ran ahead of the server (showing Batch 54 while the sheet was on 50).
-    // After this long without an update, apply anyway: the pending holds (pendingWaiting,
-    // pendingSent, pendingReceived, removedFromWaiting, pendingClearedViolators) keep unsaved scans on screen.
     var SYNC_MAX_HOLD_MS = 6000;
     var SYNC_INTERVAL_HIDDEN_MS = 5000;
     var SYNC_ERROR_BACKOFF_MS = 3000;
     var RUSHDATA_REFRESH_MS = 5 * 60 * 1000;
+    var _pollInFlight = false;
+    var _revInFlight = false;
 
-    // Steady "Live" indicator: it only turns amber when a sync is genuinely slow
-    // (> 2.5 s), instead of flickering on every 1-second tick.
     var _slowSyncTimer = null;
     function setSyncBadge(state) {
       var badge = document.getElementById("sync-status");
       var txt = document.getElementById("sync-text");
       if (!badge || !txt) return;
       if (state === "sync") {
-        if (!_slowSyncTimer) _slowSyncTimer = setTimeout(function() { badge.classList.add("syncing"); txt.textContent = "Syncing"; }, 2500);
+        if (!_slowSyncTimer) _slowSyncTimer = setTimeout(function() { badge.classList.add("syncing"); txt.textContent = "Syncing"; }, 1800);
         return;
       }
       clearTimeout(_slowSyncTimer); _slowSyncTimer = null;
@@ -1252,38 +1383,85 @@
       badge.classList.toggle("off", state === "off");
       txt.textContent = state === "off" ? "Offline" : "Live";
     }
+
     function scheduleNextSync(delayMs) {
       if (S.pollTimer) clearTimeout(S.pollTimer);
       if (S.authExpired) return;
+      var wait = delayMs || (document.hidden ? REV_INTERVAL_HIDDEN_MS : REV_INTERVAL_MS);
       S.pollTimer = setTimeout(function() {
-        if (document.hidden) { scheduleNextSync(SYNC_INTERVAL_HIDDEN_MS); return; }
-        pollRoster();
-      }, delayMs || SYNC_INTERVAL_MS);
+        pollRevTick();
+      }, wait);
+    }
+
+    function pollRevTick() {
+      if (S.authExpired || !S.authToken) return;
+      if (navigator.onLine === false) { setSyncBadge("off"); scheduleNextSync(SYNC_ERROR_BACKOFF_MS); return; }
+      if (_pollInFlight || _revInFlight) { scheduleNextSync(REV_INTERVAL_MS); return; }
+
+      // Safety full pull every 20s (or on very first load / Admin tab open)
+      var needsSafety = !S.lastServerRev || (Date.now() - (S.lastFullRosterAt || 0)) >= FULL_SAFETY_POLL_MS;
+      if (needsSafety) { pollRoster(false); return; }
+
+      _revInFlight = true;
+      sendReq("getRev", {}, function(err, res) {
+        _revInFlight = false;
+        if (!err && res && res.success) {
+          S.lastSyncError = "";
+          setSyncBadge("live");
+          if (res.serverTime) document.getElementById("dubai-clock").textContent = res.serverTime;
+          if (res.rev && res.rev !== S.lastServerRev) {
+            pollRoster(false);
+            return;
+          }
+          scheduleNextSync(document.hidden ? REV_INTERVAL_HIDDEN_MS : REV_INTERVAL_MS);
+        } else {
+          // If backend doesn't support getRev, fall back to pollRoster gracefully
+          if (res && res.error && String(res.error).indexOf("Unknown action") !== -1) {
+            pollRoster(false);
+            return;
+          }
+          S.lastSyncError = (err && err.message) || (res && res.error) || "Offline";
+          setSyncBadge("off");
+          scheduleNextSync(SYNC_ERROR_BACKOFF_MS);
+        }
+      });
     }
 
     function pollRoster(forceFresh) {
       if (S.authExpired || !S.authToken) return;
+      if (_pollInFlight && !forceFresh) return;
+      _pollInFlight = true;
       setSyncBadge("sync");
       var needRush = !(S.rushData && S.rushData.length) || (Date.now() - S.rushFetchedAt) > RUSHDATA_REFRESH_MS;
-      // forceFresh=true asks the server for a full rebuild (used right after a scan).
       sendReq("getRoster", { syncOnly: !forceFresh, includeRushData: needRush }, function(err, res, ver) {
+        _pollInFlight = false;
         var good = !err && res && res.success;
         setSyncBadge(good ? "live" : "off");
         if (good) {
+          S.lastSyncError = "";
+          S.lastFullRosterAt = Date.now();
+          S.lastSyncAtStr = getDubaiHHMMSS();
+          SAFE_STORE.setItem("dud3_last_sync_at", S.lastSyncAtStr);
+          if (res.rev) S.lastServerRev = res.rev;
           if (res.serverTime) document.getElementById("dubai-clock").textContent = res.serverTime;
           if (res.backendVersion) {
             var be = document.getElementById("ver-be");
             if (be) be.textContent = "BE " + res.backendVersion;
           }
           if (res.rushData) S.rushFetchedAt = Date.now();
-          // Don't let an older read overwrite newer optimistic changes.
+          if (Array.isArray(res.devices)) {
+            S.devices = res.devices;
+            renderDeviceMonitor();
+          }
           var held = Date.now() - (S.lastSyncAppliedAt || 0) > SYNC_MAX_HOLD_MS;
           if ((S.inflightMutations === 0 && ver >= S.mutationVersion) || held) {
             S.lastSyncAppliedAt = Date.now();
             applyRosterData(res);
           }
+        } else {
+          S.lastSyncError = (err && err.message) || (res && res.error) || "Sync failed";
         }
-        scheduleNextSync(good ? SYNC_INTERVAL_MS : SYNC_ERROR_BACKOFF_MS);
+        scheduleNextSync(good ? (document.hidden ? REV_INTERVAL_HIDDEN_MS : REV_INTERVAL_MS) : SYNC_ERROR_BACKOFF_MS);
       });
     }
 
@@ -1448,10 +1626,13 @@
         S.activeTargetTab = d.targetTab; // remember the displayed tab so clear ops target the SAME date
         var prevTab = document.getElementById("roster-badge-date").textContent;
         if (prevTab && prevTab !== "--" && prevTab !== d.targetTab) {
-          // Operational day rolled over at 12:00 AM midnight — reset local batch watermarks to Batch 1
+          // Operational day rolled over at 12:00 AM midnight — reset local batch & grace holds cleanly
           S.highestBatchNum = 0;
           S.batchAssignedTotals = {};
           S.serverNextBatchName = "Batch 1";
+          S.confirmedWaiting = {};
+          S.removedFromWaiting = {};
+          S.selectedWave = null;
         }
         document.getElementById("roster-badge-date").textContent = d.targetTab;
       }
@@ -2961,7 +3142,7 @@
       flushOutbox();
       pollRoster(true);
 
-      setInterval(flushOutbox, 8000);
+      setInterval(function() { flushOutbox(false); }, 2500);
       setInterval(tickReceiveCountdowns, 1000);
       updateHeaderSubtitle(S.activeTab || "tab-attend");
       hideSplash();
@@ -3010,7 +3191,9 @@
       if (adminPanel) adminPanel.style.display = isAdmin ? "flex" : "none";
       var adminSheetBar = document.getElementById("admin-sheet-api-bar");
       if (adminSheetBar) adminSheetBar.style.display = isAdmin ? "flex" : "none";
-      if (isAdmin) adminLoadUsers();
+      var devCard = document.getElementById("admin-device-monitor");
+      if (devCard) devCard.style.display = isAdmin ? "flex" : "none";
+      if (isAdmin) { adminLoadUsers(); adminLoadDevices(); }
     }
 
     function enterApp() {
@@ -3164,6 +3347,77 @@ function togglePwVisibility(inputId, btnEl) {
     //     stale cache hit -- not just this device.
     //  3) Immediately force-pull fresh data on this device so the effect is instant
     //     here too, instead of waiting for the next 1s tick.
+    /* ===================== ADMIN: DEVICE MONITORING ===================== */
+    function adminLoadDevices() {
+      if (S.authRole !== "admin") return;
+      sendReq("adminListDevices", {}, function(err, res) {
+        if (!err && res && res.success && Array.isArray(res.devices)) {
+          S.devices = res.devices;
+          renderDeviceMonitor();
+        }
+      });
+    }
+
+    function renderDeviceMonitor() {
+      var tbody = document.getElementById("admin-device-tbody");
+      if (!tbody) return;
+      var list = (S.devices || []).slice();
+      var onlineCnt = 0, offlineCnt = 0, pendingTotal = 0;
+      list.forEach(function(d) {
+        if (d.online) onlineCnt++; else offlineCnt++;
+        pendingTotal += Number(d.pendingCount || 0);
+      });
+      var elT = document.getElementById("dev-cnt-total");
+      var elOn = document.getElementById("dev-cnt-online");
+      var elOff = document.getElementById("dev-cnt-offline");
+      var elP = document.getElementById("dev-cnt-pending");
+      if (elT) elT.textContent = String(list.length);
+      if (elOn) elOn.textContent = String(onlineCnt);
+      if (elOff) elOff.textContent = String(offlineCnt);
+      if (elP) {
+        elP.textContent = String(pendingTotal);
+        elP.className = "dev-stat-val" + (pendingTotal > 0 && offlineCnt > 0 ? " is-err" : "");
+      }
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty">No active devices reported yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map(function(d) {
+        var isSelf = d.deviceId === S.deviceId;
+        var pCount = Number(d.pendingCount || 0);
+        var connPill = d.online
+          ? '<span class="dev-pill st-online">Online</span>'
+          : '<span class="dev-pill st-offline">Offline</span>';
+        var st = String(d.syncStatus || (d.online ? "online" : "offline")).toLowerCase();
+        var syncPill;
+        if (!d.online) {
+          syncPill = pCount > 0
+            ? '<span class="dev-pill st-offline">Offline · ' + pCount + ' pending</span>'
+            : '<span class="dev-pill st-offline">Offline</span>';
+        } else if (st === "error") {
+          syncPill = '<span class="dev-pill st-error">Sync error</span>';
+        } else if (st === "syncing") {
+          syncPill = '<span class="dev-pill st-syncing">Syncing</span>';
+        } else if (pCount > 0 || st === "pending") {
+          syncPill = '<span class="dev-pill st-pending">Pending upload</span>';
+        } else {
+          syncPill = '<span class="dev-pill st-online">Synced</span>';
+        }
+        var pCls = "dev-pending-num" + (pCount > 0 ? (d.online ? " has-pending" : " is-offline-pending") : "");
+        var errNote = d.lastError ? '<span class="dev-sub" style="color:#FF5C7A;">' + esc(d.lastError) + '</span>' : '';
+        return '<tr>' +
+          '<td><b>' + esc(d.deviceName || d.deviceId) + (isSelf ? ' (This device)' : '') + '</b><span class="dev-sub">' + esc(d.deviceId) + (d.username ? ' · @' + esc(d.username) : '') + '</span></td>' +
+          '<td>' + connPill + '</td>' +
+          '<td>' + syncPill + errNote + '</td>' +
+          '<td><span class="' + pCls + '">' + pCount + '</span></td>' +
+          '<td class="num">' + esc(d.lastSyncStr || d.lastSeenStr || "--:--") + '</td>' +
+          '<td class="num">' + esc(d.lastTxStr || "—") + '</td>' +
+        '</tr>';
+      }).join("");
+    }
+
+    window.DUD3_RUSH = { syncNow: function() { flushOutbox(true); pollRoster(true); } };
+
     function forceSyncAllDevices() {
       var btn = document.getElementById("btn-force-sync");
       if (btn) { btn.classList.remove("spinning"); void btn.offsetWidth; btn.classList.add("spinning"); }
