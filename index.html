@@ -1095,7 +1095,15 @@
       else { el.style.display = "none"; }
     }
     function genClientId() {
-      return "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      var rand = "";
+      if (window.crypto && window.crypto.getRandomValues) {
+        var bytes = new Uint8Array(4);
+        window.crypto.getRandomValues(bytes);
+        rand = Array.prototype.map.call(bytes, function(b) { return ("0" + b.toString(16)).slice(-2); }).join("").slice(0, 5);
+      } else {
+        rand = Math.random().toString(36).slice(2, 7);
+      }
+      return "c" + Date.now().toString(36) + rand;
     }
 
     /* ===================== NETWORK LAYER =====================
